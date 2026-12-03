@@ -222,6 +222,34 @@ IsUtilFunc(fun):-
     !Struct_WordWidth(formalArg, _),
     !VarIsArray(formalArg, _).
 
+  /**
+    External calls whose call data comes from a formal argument. The memory model is
+    intraprocedural, so without inlining the call's signature and arguments are unknown.
+    - The formal is the input buffer: OpenZeppelin's SafeERC20._callOptionalReturn(token,
+      abi.encodeCall(...)) when solc keeps the helper separate.
+    - The formal is written into the buffer: solc's optimizer factors the shared
+      "encode selector and arguments, then call" tail of several call sites into one
+      function, which receives the selector and the arguments as formals.
+  */
+  .decl ExternalCallDataStart(callStmt: Statement, dataStart: Variable)
+  ExternalCallDataStart(callStmt, dataStart):-
+    CALL(callStmt, _, _, _, dataStart, _, _, _, _);
+    STATICCALL(callStmt, _, _, dataStart, _, _, _, _);
+    DELEGATECALL(callStmt, _, _, dataStart, _, _, _, _).
+
+  InlineCandidate(fun, "CallBuffer"):-
+    In_FormalArgs(fun, formalArg, _),
+    LocalFlowsExclPHI(formalArg, dataStart),
+    ExternalCallDataStart(callStmt, dataStart),
+    In_Statement_Function(callStmt, fun).
+
+  InlineCandidate(fun, "CallBufferContents"):-
+    In_FormalArgs(fun, formalArg, _),
+    LocalFlowsExclPHI(formalArg, written),
+    ABIEncodedArrayHasVarAtIndex(_, callStmt, written, _),
+    ExternalCallDataStart(callStmt, _),
+    In_Statement_Function(callStmt, fun).
+
   .decl FunctionContainsExternalCall(fun:Function)
 
   FunctionContainsExternalCall(fun):-
